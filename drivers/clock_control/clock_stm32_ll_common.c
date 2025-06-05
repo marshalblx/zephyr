@@ -652,6 +652,8 @@ static void set_up_fixed_clock_sources(void)
 #endif /* STM32_HSE_CSS */
 	}
 
+  LL_RCC_HSI_SetCalibTrimming(RCC_HSICALIBRATION_DEFAULT);
+
 	if (IS_ENABLED(STM32_HSI_ENABLED)) {
 		/* Enable HSI if not enabled */
 		if (LL_RCC_HSI_IsReady() != 1) {

@@ -91,6 +91,7 @@ static void dma_stm32_irq_handler(const struct device *dev, uint32_t id)
 	DMA_TypeDef *dma = (DMA_TypeDef *)(config->base);
 	struct dma_stm32_stream *stream;
 	uint32_t callback_arg;
+	LOG_DBG("");
 
 	__ASSERT_NO_MSG(id < config->max_streams);
 

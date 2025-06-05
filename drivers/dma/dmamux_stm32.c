@@ -166,6 +166,7 @@ int dmamux_stm32_start(const struct device *dev, uint32_t id)
 {
 	const struct dmamux_stm32_config *dev_config = dev->config;
 	const struct dmamux_stm32_dma_fops *dma_device = get_dma_fops(dev_config);
+	LOG_DBG("");
 
 	/* check if this channel is valid */
 	if (id >= dev_config->channel_nb) {
@@ -186,6 +187,7 @@ int dmamux_stm32_stop(const struct device *dev, uint32_t id)
 {
 	const struct dmamux_stm32_config *dev_config = dev->config;
 	const struct dmamux_stm32_dma_fops *dma_device = get_dma_fops(dev_config);
+	LOG_DBG("");
 
 	/* check if this channel is valid */
 	if (id >= dev_config->channel_nb) {
@@ -207,6 +209,7 @@ int dmamux_stm32_reload(const struct device *dev, uint32_t id,
 {
 	const struct dmamux_stm32_config *dev_config = dev->config;
 	const struct dmamux_stm32_dma_fops *dma_device = get_dma_fops(dev_config);
+	LOG_DBG("");
 
 	/* check if this channel is valid */
 	if (id >= dev_config->channel_nb) {
@@ -229,6 +232,7 @@ int dmamux_stm32_get_status(const struct device *dev, uint32_t id,
 {
 	const struct dmamux_stm32_config *dev_config = dev->config;
 	const struct dmamux_stm32_dma_fops *dma_device = get_dma_fops(dev_config);
+	LOG_DBG("");
 
 	/* check if this channel is valid */
 	if (id >= dev_config->channel_nb) {
@@ -250,6 +254,7 @@ static int dmamux_stm32_init(const struct device *dev)
 	const struct dmamux_stm32_config *config = dev->config;
 #if DT_INST_NODE_HAS_PROP(0, clocks)
 	const struct device *const clk = DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE);
+	LOG_DBG("");
 
 	if (!device_is_ready(clk)) {
 		LOG_ERR("clock control device not ready");

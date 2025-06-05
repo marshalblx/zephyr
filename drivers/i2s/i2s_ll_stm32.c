@@ -21,7 +21,7 @@
 #include "i2s_ll_stm32.h"
 #include <zephyr/logging/log.h>
 #include <zephyr/irq.h>
-LOG_MODULE_REGISTER(i2s_ll_stm32);
+LOG_MODULE_REGISTER(i2s_ll_stm32, LOG_LEVEL_DBG);
 
 static unsigned int div_round_closest(uint32_t dividend, uint32_t divisor)
 {
@@ -32,6 +32,7 @@ static bool queue_is_empty(struct k_msgq *q)
 {
 	return (k_msgq_num_used_get(q) == 0) ? true : false;
 }
+
 
 /*
  * Get data from the queue
@@ -108,6 +109,9 @@ static int i2s_stm32_set_clock(const struct device *dev,
 	uint32_t freq_in = 0U;
 	uint8_t i2s_div, i2s_odd;
 
+	LOG_DBG("Setting bit_clk_freq: %d", bit_clk_freq);
+	LOG_DBG("pclk_len: %d", cfg->pclk_len);
+
 	if (cfg->pclk_len > 1) {
 		/* Handle multiple clock sources */
 		if (clock_control_get_rate(DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE),
@@ -116,7 +120,10 @@ static int i2s_stm32_set_clock(const struct device *dev,
 			LOG_ERR("Failed call clock_control_get_rate(pclken[1])");
 			return -EIO;
 		}
+// <<<<<<< HEAD
 	} else {
+// <<<<<<< HEAD
+		LL_RCC_SetI2SClockSource(LL_RCC_I2S2_CLKSOURCE_HSI);
 		/* Handle single clock source */
 		if (clock_control_get_rate(DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE),
 					   (clock_control_subsys_t)&cfg->pclken[0],
@@ -124,14 +131,27 @@ static int i2s_stm32_set_clock(const struct device *dev,
 			LOG_ERR("Failed call clock_control_get_rate(pclken[0])");
 			return -EIO;
 		}
+// =======
+// 		LL_RCC_SetI2SClockSource(LL_RCC_I2S2_CLKSOURCE_HSI);
+// 		if (clock_control_get_rate(DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE),
+// 					  (clock_control_subsys_t)&cfg->pclken[0], &freq_in) < 0) {
+// 			LOG_ERR("Failed call clock_control_get_rate(pclken[0])");
+// 			return -EIO;
+// 	  }
+// >>>>>>> 4bea82dc403 (i2s still not running on stm32wl)
+// =======
+// >>>>>>> 1fb5a3a23bf (changes to debug why i2s isn't working on stm32wl)
 	}
+	freq_in = 16000000U;
 	/*
 	 * The ratio between input clock (I2SxClk) and output
 	 * clock on the pad (I2S_CK) is obtained using the
 	 * following formula:
 	 *   (i2s_div * 2) + i2s_odd
 	 */
+	LOG_DBG("freq_in: %d", freq_in);
 	i2s_div = div_round_closest(freq_in, bit_clk_freq);
+	LOG_DBG("i2s_div: %d", i2s_div);
 	i2s_odd = (i2s_div & 0x1) ? 1 : 0;
 	i2s_div >>= 1;
 

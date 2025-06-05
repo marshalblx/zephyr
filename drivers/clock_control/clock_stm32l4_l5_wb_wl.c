@@ -92,6 +92,7 @@ void config_pll_sysclock(void)
  */
 void config_enable_default_clocks(void)
 {
+
 #ifdef LL_APB1_GRP1_PERIPH_PWR
 	/* Enable the power interface clock */
 	LL_APB1_GRP1_EnableClock(LL_APB1_GRP1_PERIPH_PWR);
@@ -100,4 +101,7 @@ void config_enable_default_clocks(void)
 	/* HW semaphore Clock enable */
 	LL_AHB3_GRP1_EnableClock(LL_AHB3_GRP1_PERIPH_HSEM);
 #endif
+	LL_AHB1_GRP1_EnableClock(LL_AHB1_GRP1_PERIPH_DMAMUX1);
+	LL_AHB1_GRP1_EnableClock(LL_AHB1_GRP1_PERIPH_DMA1);
+	LL_RCC_SetI2SClockSource(LL_RCC_I2S2_CLKSOURCE_HSI);
 }
