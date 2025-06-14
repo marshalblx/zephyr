@@ -113,36 +113,63 @@ static int i2s_stm32_set_clock(const struct device *dev,
 	LOG_DBG("pclk_len: %d", cfg->pclk_len);
 
 	if (cfg->pclk_len > 1) {
-		/* Handle multiple clock sources */
+		/*
+		 * More than one clock specified in DT (clocks property).
+		 * Assume pclken[0] is the bus clock and pclken[1] is the I2S kernel clock source.
+		 * The rate of pclken[1] is used as freq_in for the I2S prescaler.
+		 */
 		if (clock_control_get_rate(DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE),
 					   (clock_control_subsys_t)&cfg->pclken[1],
 					   &freq_in) < 0) {
-			LOG_ERR("Failed call clock_control_get_rate(pclken[1])");
+			LOG_ERR("Failed to get rate for I2S kernel clock (pclken[1])");
 			return -EIO;
 		}
-// <<<<<<< HEAD
 	} else {
-// <<<<<<< HEAD
+		/*
+		 * Only one clock specified in DT (clocks property).
+		 * This is typically the peripheral bus clock (e.g., APB clock for I2S).
+		 * The actual I2S kernel clock source (input to prescaler) needs separate handling.
+		 */
+#if defined(CONFIG_SOC_SERIES_STM32WLX)
+		/*
+		 * For STM32WL series, the I2S2 kernel clock source (selected by I2S2SEL
+		 * in RCC_CCIPR1 register) is not typically specified as a separate
+		 * entry in the DT 'clocks' property. The 'clocks' property in the
+		 * stm32wl.dtsi for i2s2 only lists the APB bus clock.
+		 *
+		 * This code explicitly sets the I2S2 kernel clock source to HSI (16MHz)
+		 * using LL_RCC_SetI2SClockSource, which configures RCC_CCIPR1.I2S2SEL.
+		 * Consequently, freq_in is hardcoded to the HSI frequency.
+		 *
+		 * TODO: A more robust solution would be:
+		 *  1. Update STM32WL DT files to include the I2S kernel clock source as
+		 *     pclken[1], allowing its rate to be fetched via clock_control_get_rate.
+		 *  OR
+		 *  2. Implement a Kconfig option or a new DT property to allow selection
+		 *     of the I2S2 clock source (HSI, MSI, PLL_SAI1_P, EXTCK) and fetch
+		 *     its frequency accordingly.
+		 */
 		LL_RCC_SetI2SClockSource(LL_RCC_I2S2_CLKSOURCE_HSI);
-		/* Handle single clock source */
+		freq_in = 16000000U; /* HSI clock frequency in Hz */
+#else
+		/*
+		 * For other STM32 series with only one clock entry in DT:
+		 * Attempting to use this single clock (pclken[0]) as the I2S kernel clock (freq_in).
+		 * WARNING: This might be incorrect if pclken[0] actually represents the APB bus
+		 * clock rather than the true I2S kernel clock source. If so, this can lead to
+		 * incorrect I2S bit rates.
+		 * The I2S node in DT should ideally specify both the bus clock (as pclken[0])
+		 * and the I2S kernel clock (as pclken[1]) if they are distinct and the latter
+		 * is not implicitly derived from the bus clock.
+		 */
 		if (clock_control_get_rate(DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE),
 					   (clock_control_subsys_t)&cfg->pclken[0],
 					   &freq_in) < 0) {
-			LOG_ERR("Failed call clock_control_get_rate(pclken[0])");
+			LOG_ERR("Failed to get rate for I2S clock (pclken[0])");
 			return -EIO;
 		}
-// =======
-// 		LL_RCC_SetI2SClockSource(LL_RCC_I2S2_CLKSOURCE_HSI);
-// 		if (clock_control_get_rate(DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE),
-// 					  (clock_control_subsys_t)&cfg->pclken[0], &freq_in) < 0) {
-// 			LOG_ERR("Failed call clock_control_get_rate(pclken[0])");
-// 			return -EIO;
-// 	  }
-// >>>>>>> 4bea82dc403 (i2s still not running on stm32wl)
-// =======
-// >>>>>>> 1fb5a3a23bf (changes to debug why i2s isn't working on stm32wl)
+#endif
 	}
-	freq_in = 16000000U;
 	/*
 	 * The ratio between input clock (I2SxClk) and output
 	 * clock on the pad (I2S_CK) is obtained using the
@@ -299,6 +326,18 @@ static int i2s_stm32_configure(const struct device *dev, enum i2s_dir dir,
 	else
 		LL_I2S_SetClockPolarity(cfg->i2s, LL_I2S_POLARITY_LOW);
 
+	/* Configure DMA data widths based on word size */
+	if (i2s_cfg->word_size <= 8) {
+		stream->dma_cfg.source_data_size = 1;
+		stream->dma_cfg.dest_data_size = 1;
+	} else if (i2s_cfg->word_size <= 16) {
+		stream->dma_cfg.source_data_size = 2;
+		stream->dma_cfg.dest_data_size = 2;
+	} else { /* word_size <= 32 */
+		stream->dma_cfg.source_data_size = 4;
+		stream->dma_cfg.dest_data_size = 4;
+	}
+
 	stream->state = I2S_STATE_READY;
 	return 0;
 }
@@ -411,8 +450,14 @@ do_trigger_stop:
 			LOG_ERR("PREPARE trigger: invalid state");
 			return -EIO;
 		}
-		stream->state = I2S_STATE_READY;
+		/*
+		 * PREPARE is called to recover from I2S_STATE_ERROR.
+		 * Ensure the stream is disabled and any pending data in the
+		 * hardware or software queues is dropped.
+		 */
+		stream->stream_disable(stream, dev);
 		stream_queue_drop(stream);
+		stream->state = I2S_STATE_READY;
 		break;
 
 	default:
@@ -571,7 +616,8 @@ static void dma_rx_callback(const struct device *dma_dev, void *arg,
 			stream->mem_block,
 			stream->cfg.block_size);
 	if (ret < 0) {
-		LOG_DBG("Failed to start RX DMA transfer: %d", ret);
+		LOG_DBG("Failed to reload RX DMA transfer: %d", ret);
+		stream->state = I2S_STATE_ERROR;
 		goto rx_disable;
 	}
 
@@ -679,7 +725,12 @@ static void dma_tx_callback(const struct device *dma_dev, void *arg,
 #endif
 			mem_block_size);
 	if (ret < 0) {
-		LOG_DBG("Failed to start TX DMA transfer: %d", ret);
+		LOG_DBG("Failed to reload TX DMA transfer: %d", ret);
+		stream->state = I2S_STATE_ERROR;
+		/*
+		 * mem_block was populated by queue_get before this.
+		 * tx_stream_disable will handle freeing it if stream->mem_block is not NULL.
+		 */
 		goto tx_disable;
 	}
 
